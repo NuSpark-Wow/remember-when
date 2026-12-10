@@ -751,10 +751,8 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:14px 20px;margin-botto
       <div class="explain hide" id="explain" aria-live="polite"></div>
       <div class="caption"><h3 id="hd">Ask about any time you remember</h3><p id="tx">Ask your own question in box 1, or pick decades and a topic in box 2. You'll get a short slide show of real archive photos, read aloud, one picture at a time.</p><div class="credit" id="credit"></div>
         <div class="betterPic hide" id="betterPic">
-          <p class="note"><b>Not quite the right picture?</b> We only use photos that are free to share, and our AI picks the closest match it can find, so sometimes it misses. Tell us what you'd like to see, like "Abbott and Costello on stage in suits," and we'll look for a better one, if one is available.</p>
-          <div class="acts"><button class="main" id="describeBtn">✏️ Describe the picture I'd like</button><button id="anotherBtn">🔄 Show me a different one</button></div>
-          <div class="ask2 hide" id="ask2"><button class="wmic" id="wantMic" aria-label="Say the picture you'd like">🎤</button><input id="wantBox" type="text" maxlength="200" aria-label="Describe the picture you'd like"><button id="wantGo">Find it</button></div>
-          <div class="status" id="picStatus" aria-live="polite"></div>
+          <p class="note"><b>Not quite the right picture?</b> We only use photos that are free to share, and our AI picks the closest match it can find, so sometimes it misses. <b>See the Real Thing</b>, below this tool, shows real photos of anything you type.</p>
+          <div class="acts"><button class="main" id="morePh" type="button">📷 More photos below</button></div>
           <div id="aiSlot"></div>
         </div></div>
       <div class="ctrls" id="ctrls">
@@ -762,13 +760,8 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:14px 20px;margin-botto
         <button class="cbtn play" id="play" style="display:none">▶ Play</button>
         <button class="cbtn" id="next" aria-label="Next picture">Next ▶</button>
         <span class="spacer"></span>
-        <button class="cbtn small" id="morePh">📷 More photos like this</button>
       </div>
       <div class="dots" id="dots" style="padding:6px 8px"></div>
-      <div class="morePhotos hide" id="photoLinks">
-        <p>Free photo archives to explore. Each one opens a search for this picture. Check each photo's rights on its own page before you reuse it.</p>
-        <div class="links" id="links"></div>
-      </div>
     </div>
     <div class="end hide" id="endArea">
       <div class="memory"><div class="lab">Your turn</div><p id="memQ"></p></div>
@@ -1363,7 +1356,6 @@ function go(i, autoplay){
   [...$("dots").children].forEach((b, k) => b.classList.toggle("on", k === idx));
   $("count").textContent = atEnd ? "The End" : "Scene " + (idx + 1) + " of " + slides.length;
   $("prev").disabled = idx === 0; $("next").disabled = idx >= total() - 1;
-  $("photoLinks").classList.add("hide");
   if (atEnd) {
     paintCard("The End", "Thanks for the memories", "");
     $("year").classList.add("hide");
@@ -1376,10 +1368,9 @@ function go(i, autoplay){
   $("tx").textContent = s.text;
   $("year").textContent = s.year || ""; $("year").classList.toggle("hide", !s.year);
   paintPhoto(idx);
-  buildLinks(s);
   { const slot = $("aiSlot"); slot.innerHTML = "";
     slot.appendChild(aiArea("A realistic, true-to-life photo" + (s.year ? " from " + s.year : "") + ": " + (s.heading || "") + ". " + String(s.text || "").replace(/\s+/g, " ").slice(0, 240))); }
-  $("ask2").classList.add("hide"); $("picStatus").textContent = ""; $("wantBox").value = "";
+
   if (autoplay) { setPlaying(true); narrate(idx); } else setPlaying(false);
 }
 var picLoaded = {}, rwFirstDone = false, rwGate = false, rwReady = false;
@@ -1493,7 +1484,8 @@ $("tellMore").onclick = () => {
   const prev = slides.map(s => s.heading + ": " + s.text).join("\n");
   ask("Tell me more about " + (show.title || lastQ), { more: true, prev, context: show.title || lastQ });
 };
-$("morePh").onclick = () => { $("photoLinks").classList.toggle("hide"); };
+// "More photos below": pauses the show and jumps to the See the Real Thing photo section under the tool
+$("morePh").onclick = () => { if (typeof pause === "function") pause(); lwMorePhotos(); };
 document.addEventListener("keydown", e => {
   if (e.target.tagName === "INPUT" || !show) return;
   if (e.key === "ArrowRight") $("next").click();
@@ -1516,7 +1508,7 @@ function paintPhoto(i){
   if (i !== idx || i >= slides.length) return;
   const s = slides[i], p = pics[i];
   if (p === undefined) { paintCard(s.year || "…", s.heading, "Finding a photo…"); return; }
-  if (!p) { paintCard(s.year || "★", s.heading, ""); $("credit").textContent = "No photo truly matched this scene, so you're seeing the title card. Tap “More photos like this” to search the archives."; return; }
+  if (!p) { paintCard(s.year || "★", s.heading, ""); $("credit").textContent = "No photo truly matched this scene, so you're seeing the title card. Tap “📷 More photos below” to see real photos of it."; return; }
   const safe = esc(p.src);
   swapLayer(`<div class="blur" style="background-image:url('${safe}')"></div><img class="kb" src="${safe}" alt="${esc(p.title || s.heading)}" referrerpolicy="no-referrer">`);
   const img = $("L" + layer).querySelector("img");
@@ -1627,79 +1619,7 @@ function usePic(i, p){
   const im = new Image(); im.referrerPolicy = "no-referrer"; im.src = p.src;
   paintPhoto(i);
 }
-$("describeBtn").onclick = () => {
-  pause(); $("ask2").classList.remove("hide"); $("wantBox").focus();
-  $("picStatus").textContent = "The show is paused. Tap the red microphone and say the picture you'd like, or type it. Then tap Find it.";
-};
-// Speak the picture you'd like (uses the browser's own speech-to-text; nothing is recorded)
-let wantRec = null, wantListening = false;
-if (SR) {
-  wantRec = new SR(); wantRec.lang = "en-US"; wantRec.interimResults = true; wantRec.continuous = false;
-  wantRec.onresult = e => { let t = ""; for (const r of e.results) t += r[0].transcript; $("wantBox").value = t; };
-  wantRec.onend = () => {
-    wantListening = false; $("wantMic").classList.remove("listening"); $("wantMic").textContent = "🎤";
-    $("picStatus").textContent = $("wantBox").value.trim() ? "Look right? Tap Find it. (Or tap the microphone to try again.)" : "Didn't catch that. Tap the microphone and try again.";
-  };
-  wantRec.onerror = e => { if (e.error === "not-allowed" || e.error === "service-not-allowed") $("picStatus").textContent = "The microphone is blocked. Allow it in your browser, or type instead."; };
-  $("wantMic").onclick = () => {
-    if (wantListening) { wantRec.stop(); return; }
-    stopSound(); $("wantBox").value = "";
-    try { wantRec.start(); wantListening = true; $("wantMic").classList.add("listening"); $("wantMic").textContent = "👂"; $("picStatus").textContent = "Listening… say the picture you'd like."; } catch(e) {}
-  };
-} else {
-  $("wantMic").onclick = () => { $("wantBox").focus(); $("picStatus").textContent = "Tap the 🎤 on your keyboard to speak, or just type."; };
-}
-$("anotherBtn").onclick = () => {
-  const i = idx; if (!show || i >= slides.length) return;
-  pause();
-  const cur = pics[i] && pics[i].src;
-  const list = cands[i] || [];
-  const start = Math.max(0, list.findIndex(p => p.src === cur) + 1);
-  const next = list.slice(start).concat(list.slice(0, start)).find(p => p.src !== cur && !used.has(p.src));
-  if (next) { usePic(i, next); $("picStatus").textContent = "Here's another one. Tap Play when you're ready to continue."; }
-  else $("picStatus").textContent = "That was the only good match we found. Try describing the picture you'd like instead.";
-};
-async function findWanted(){
-  const i = idx; const want = $("wantBox").value.trim();
-  if (!want) { $("wantBox").focus(); return; }
-  const s = slides[i]; const scene = (show && show.title ? show.title + " — " : "") + (s.heading ? s.heading + ". " : "") + s.text;
-  $("wantGo").disabled = true; $("picStatus").textContent = "Searching the archives…";
-  try {
-    const r = await fetch("/api/images?q=x&want=" + encodeURIComponent(want) + "&scene=" + encodeURIComponent(scene.slice(0, 400)) + (show && show.subject ? "&subject=" + encodeURIComponent(show.subject) : "") + (show && show.era ? "&era=" + encodeURIComponent(show.era) : ""));
-    const d = await r.json();
-    const list = (d.images || []).filter(p => !used.has(p.src) || (pics[i] && pics[i].src === p.src));
-    if (i !== idx) return;
-    if (list.length) {
-      cands[i] = list.concat(cands[i] || []);
-      usePic(i, list[0]);
-      $("picStatus").textContent = list.length > 1 ? "How's this? Tap \u201cShow me a different one\u201d to see more. Tap Play to continue." : "How's this? Tap Play to continue.";
-      $("ask2").classList.add("hide");
-    } else {
-      $("picStatus").textContent = "Sorry, we couldn't find a free-to-use photo of that. Many famous pictures are still under copyright. Try different words, or tap \u201cMore photos like this\u201d.";
-    }
-  } catch(e) { $("picStatus").textContent = "The search hiccuped. Please try again."; }
-  finally { $("wantGo").disabled = false; }
-}
-$("wantGo").onclick = findWanted;
-$("wantBox").addEventListener("keydown", e => { if (e.key === "Enter") findWanted(); });
 
-/* ---------- more photo sources ---------- */
-const SOURCES = [
-  ["Library of Congress", "free to use", q => "https://www.loc.gov/photos/?q=" + q],
-  ["National Archives", "public domain", q => "https://catalog.archives.gov/search?q=" + q + "&typeOfMaterials=Photographs%20and%20other%20Graphic%20Materials"],
-  ["Wikimedia Commons", "free licenses", q => "https://commons.wikimedia.org/w/index.php?title=Special:MediaSearch&type=image&search=" + q],
-  ["Smithsonian", "open access", q => "https://www.si.edu/search/collection-images?edan_q=" + q],
-  ["NY Public Library", "public domain", q => "https://digitalcollections.nypl.org/search/index?utf8=%E2%9C%93&filters%5Brights%5D=pd&keywords=" + q],
-  ["Flickr Commons", "no known restrictions", q => "https://www.flickr.com/search/?is_commons=1&text=" + q],
-  ["PICRYL", "public domain", q => "https://picryl.com/search?q=" + q],
-  ["Openverse", "free licenses", q => "https://openverse.org/search/image?q=" + q],
-  ["Pexels", "modern, free", q => "https://www.pexels.com/search/" + q + "/"],
-  ["Unsplash", "modern, free", q => "https://unsplash.com/s/photos/" + q]
-];
-function buildLinks(s){
-  const q = encodeURIComponent(s.image_query || s.heading || "vintage");
-  $("links").innerHTML = SOURCES.map(([name, note, f]) => `<a href="${esc(f(q))}" target="_blank" rel="noopener">${esc(name)}<small>${esc(note)}</small></a>`).join("");
-}
 
 /* ---------- welcome ---------- */
 paintCard("Now Showing", "Your memories, on the big screen", "Ask a question, or pick decades and a topic, to begin");
@@ -1747,6 +1667,9 @@ $("prev").disabled = true; $("next").disabled = true; $("morePh").classList.add(
     waiting = setTimeout(function(){ if (!seen) { try { window.parent.postMessage({ type: "pp-scroll-top", y: 0 }, "*"); } catch(e){} } }, 450);
   }).observe(root);
 })();
+
+// "More photos below": asks the website page to scroll down to the See the Real Thing section (CSS ID "photos")
+function lwMorePhotos(){ try { parent.postMessage({ lwScrollPhotos: true }, "*"); } catch (e) {} }
 </script>
 </body>
 </html>
